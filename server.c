@@ -10,7 +10,6 @@
 #include <arpa/inet.h>
 #include <signal.h>
 
-//#define MAXLINE 1024
 #define LISTENQ 1024
 typedef struct sockaddr SA;
 
@@ -28,7 +27,7 @@ int open_listenfd(int port){
     serveraddr.sin_family = AF_INET;
     serveraddr.sin_addr.s_addr = htonl(INADDR_ANY);
     serveraddr.sin_port = htons(port);
-    setsockopt(listenfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));  //Without it, if you stop your server (Ctrl+C) and restart it quickly, bind() will fail with "Address already in use" for ~1 minute 
+    setsockopt(listenfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
     if (bind(listenfd , (SA *)&serveraddr , sizeof(serveraddr)) < 0){
         perror("bind");
@@ -49,7 +48,7 @@ int main(int argc , char ** argv){
     socklen_t clientlen;
     struct sockaddr_in serveraddr;
     char nickname[64];     
-    char buffer[MAX_MSG + 1];   // declare them using MAX_MSG + 1 (the + 1 leaves room for '\0')
+    char buffer[MAX_MSG + 1];
     char replay[MAX_MSG + 1];
 
     if (argc != 2){
@@ -57,17 +56,17 @@ int main(int argc , char ** argv){
         exit(1);
     }
 
-    signal(SIGPIPE , SIG_IGN);  // it happens when client click ctrl+c , in the same time the server is send_msg and will ignore ctrl+c and return -1 for send_msg
+    signal(SIGPIPE , SIG_IGN);  
     port = atoi(argv[1]);
     listenfd = open_listenfd(port);
-    bot_load("responses.txt");   // without these two funs the server will has to open the file and read from disk and close over and over 
+    bot_load("responses.txt");   
     load_allowlist("allowlist.conf");
 
     while(1){
         clientlen = sizeof(serveraddr);
         if ((connfd = accept(listenfd , (SA*)&serveraddr , &clientlen)) < 0 ){
             perror("accept");
-            continue;   //Instead of exit(1); when accept() fails, use continue; so one bad connection attempt doesn't shut down the whole server
+            continue;   
         }
         memset(nickname , 0 , sizeof(nickname));
         if (recv_msg(connfd , nickname , sizeof(nickname)) <= 0){
@@ -75,8 +74,8 @@ int main(int argc , char ** argv){
             continue;
         }
 
-        char welcome[128];   //
-        snprintf(welcome , sizeof(welcome) , "Hi %s Welcome to relaybot." , nickname); // without n in snprintf writes past the end of the array into other memory (buffer overflow)
+        char welcome[128];
+        snprintf(welcome , sizeof(welcome) , "Hi %s Welcome to relaybot." , nickname); 
         if (send_msg(connfd , welcome , strlen(welcome)) < 0){
             close(connfd);
             continue;
@@ -85,12 +84,12 @@ int main(int argc , char ** argv){
         while(1){
 
             memset(buffer , 0 , sizeof(buffer));
-            memset(replay , 0 , sizeof(replay)); //they keep whatever text was in them from the previous turn until you overwrite or clear them
+            memset(replay , 0 , sizeof(replay)); 
 
             if (recv_msg(connfd , buffer , sizeof(buffer)) <= 0){
                 break;
             }
-            if (strcmp(buffer , "QUIT") == 0){  //when user types (quit) it goes inside buffer and strcmp return 0 when its equal
+            if (strcmp(buffer , "QUIT") == 0){  
                 printf("Client %s quit.\n", nickname);
                 break;
             }
@@ -100,7 +99,7 @@ int main(int argc , char ** argv){
                 msg = buffer + 4;
             }
             if (msg[0] != '!'){
-                bot_reply(msg , replay , sizeof(replay)); // tells Person 3 the max size of reply so their code never overflows your array
+                bot_reply(msg , replay , sizeof(replay)); 
             }
             else{
                 run_cmd(msg+1 , replay , sizeof(replay)); 
@@ -108,8 +107,8 @@ int main(int argc , char ** argv){
             if (replay[0] == '\0'){
                 snprintf(replay , sizeof(replay) , "(no output)");
             }
-            char out[MAX_MSG + 1];  // to hold the REPLAY and the replay from the bot
-            snprintf(out , sizeof(out) , "REPLY %.*s" , MAX_MSG - 6 , replay); //.* read after MAX-6 (-6 because of REPLAY 6 characters)
+            char out[MAX_MSG + 1];  
+            snprintf(out , sizeof(out) , "REPLY %.*s" , MAX_MSG - 6 , replay); 
             if (send_msg(connfd , out , strlen(out)) < 0){
                 perror("REPLAY TO CLIENT");
                 break;
