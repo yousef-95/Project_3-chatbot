@@ -41,6 +41,15 @@ int open_listenfd(int port){
     return listenfd;
 }
 
+void write_log(const char *nick, const char *event, const char *details) {
+    FILE *fp = fopen("server.log", "a");
+    if (fp == NULL) {
+        return;
+    }
+    fprintf(fp, "[%s] %s: %s\n", nick, event, details);
+    fclose(fp);
+}
+
 int main(int argc , char ** argv){
     int listenfd;
     int connfd;
@@ -73,6 +82,8 @@ int main(int argc , char ** argv){
             close(connfd);
             continue;
         }
+
+        write_log(nickname, "CONNECT", "connected");
 
         char welcome[128];
         snprintf(welcome , sizeof(welcome) , "Hi %s Welcome to relaybot." , nickname); 
@@ -107,6 +118,8 @@ int main(int argc , char ** argv){
             if (replay[0] == '\0'){
                 snprintf(replay , sizeof(replay) , "(no output)");
             }
+            write_log(nickname, msg, replay);
+
             char out[MAX_MSG + 1];  
             snprintf(out , sizeof(out) , "REPLY %.*s" , MAX_MSG - 6 , replay); 
             if (send_msg(connfd , out , strlen(out)) < 0){
@@ -114,6 +127,7 @@ int main(int argc , char ** argv){
                 break;
             }
         }
+        write_log(nickname, "DISCONNECT", "disconnected");
         close(connfd);
     }
 }
