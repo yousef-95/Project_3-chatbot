@@ -68,6 +68,7 @@ int main(int argc , char ** argv){
     signal(SIGPIPE , SIG_IGN);  
     port = atoi(argv[1]);
     listenfd = open_listenfd(port);
+    write_log("SERVER", "START", "----- New Server Session -----");
     bot_load("responses.txt");   
     load_allowlist("allowlist.conf");
 
