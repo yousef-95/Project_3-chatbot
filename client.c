@@ -45,6 +45,12 @@ int main(int argc, char **argv)
     const char *host = argv[1];
     const char *port = (argc == 3) ? argv[2] : DEFAULT_PORT;
 
+    //host can't be only a number (ex: ./relay 8888)
+    if (strspn(host, "0123456789") == strlen(host)) {
+        fprintf(stderr, "error: missing host\nusage: %s <host> [port]\n", argv[0]);
+        return 1;
+    }
+
     signal(SIGPIPE, SIG_IGN);
 
     int fd = open_clientfd(host, port);
