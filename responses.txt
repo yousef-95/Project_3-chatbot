@@ -1,0 +1,10 @@
+Hello|Hi
+Hi|Hello
+How are you|I am fine, thank you
+Good morning|Good morning
+Good evening|Good evening
+Good night|Good night
+Thank you|You are welcome
+What can you do|I can answer simple questions
+Help|How can I help you?
+Bye|Goodbye
