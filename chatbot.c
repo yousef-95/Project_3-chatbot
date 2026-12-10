@@ -1,3 +1,4 @@
+
 #define _POSIX_C_SOURCE 200809L
 
 #include <stdio.h>
@@ -119,10 +120,27 @@ static void execute_cmd(const char *cmd, char *reply,
     char buffer[1024];
     size_t total = 0;
 
+    const char *command = cmd;
+    const char *seconds = NULL;
+
+    // Check sleep command and its argument
+    if (strncmp(cmd, "sleep ", 6) == 0)
+    {
+        command = "sleep";
+        seconds = cmd + 6;
+
+        if (*seconds == '\0' ||
+            strspn(seconds, "0123456789") != strlen(seconds))
+        {
+            snprintf(reply, reply_size, "Invalid sleep time");
+            return;
+        }
+    }
+
     // Check if the command is allowed
     for (i = 0; i < cmd_count; i++)
     {
-        if (strcmp(cmd, commands[i]) == 0)
+        if (strcmp(command, commands[i]) == 0)
         {
             found = 1;
             break;
@@ -135,12 +153,21 @@ static void execute_cmd(const char *cmd, char *reply,
         return;
     }
 
+    if (strcmp(command, "sleep") == 0 && seconds == NULL)
+    {
+        snprintf(reply, reply_size, "Usage: sleep <seconds>");
+        return;
+    }
+
     // Create command output pipe
     if (pipe(fd) == -1)
     {
         snprintf(reply, reply_size, "Pipe failed");
         return;
     }
+
+    // Restore default SIGCHLD behavior in chatbot process
+    signal(SIGCHLD, SIG_DFL);
 
     pid = fork();
 
@@ -174,7 +201,15 @@ static void execute_cmd(const char *cmd, char *reply,
         signal(SIGALRM, SIG_DFL);
         alarm(5);
 
-        execlp(cmd, cmd, (char *)NULL);
+        // Execute sleep with the requested time
+        if (seconds != NULL)
+        {
+            execlp("sleep", "sleep", seconds, (char *)NULL);
+        }
+        else
+        {
+            execlp(cmd, cmd, (char *)NULL);
+        }
 
         perror("Command failed");
         _exit(1);
@@ -225,6 +260,14 @@ static void execute_cmd(const char *cmd, char *reply,
                 snprintf(reply, reply_size,
                          "Command timed out");
             }
+        }
+
+        // Return a message when sleep finishes successfully
+        if (result > 0 && WIFEXITED(status) &&
+            WEXITSTATUS(status) == 0 && seconds != NULL)
+        {
+            snprintf(reply, reply_size,
+                     "Sleep completed successfully");
         }
     }
 }
