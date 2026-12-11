@@ -120,27 +120,38 @@ static void execute_cmd(const char *cmd, char *reply,
     char buffer[1024];
     size_t total = 0;
 
-    const char *command = cmd;
-    const char *seconds = NULL;
+    char command[1026];
+    char *args[100];
+    char *token;
+    char *saveptr;
+    int argc = 0;
 
-    // Check sleep command and its argument
-    if (strncmp(cmd, "sleep ", 6) == 0)
+    // Copy the command
+    snprintf(command, sizeof(command), "%s", cmd);
+
+    // Separate command and arguments
+    token = strtok_r(command, " \t", &saveptr);
+
+    while (token != NULL && argc < 99)
     {
-        command = "sleep";
-        seconds = cmd + 6;
+        args[argc] = token;
+        argc++;
 
-        if (*seconds == '\0' ||
-            strspn(seconds, "0123456789") != strlen(seconds))
-        {
-            snprintf(reply, reply_size, "Invalid sleep time");
-            return;
-        }
+        token = strtok_r(NULL, " \t", &saveptr);
+    }
+
+    args[argc] = NULL;
+
+    if (argc == 0 || token != NULL)
+    {
+        snprintf(reply, reply_size, "Invalid command");
+        return;
     }
 
     // Check if the command is allowed
     for (i = 0; i < cmd_count; i++)
     {
-        if (strcmp(command, commands[i]) == 0)
+        if (strcmp(args[0], commands[i]) == 0)
         {
             found = 1;
             break;
@@ -153,9 +164,91 @@ static void execute_cmd(const char *cmd, char *reply,
         return;
     }
 
-    if (strcmp(command, "sleep") == 0 && seconds == NULL)
+    // Check ls options
+    if (strcmp(args[0], "ls") == 0)
     {
-        snprintf(reply, reply_size, "Usage: sleep <seconds>");
+        for (i = 1; i < argc; i++)
+        {
+            if (args[i][0] != '-' ||
+                args[i][1] == '\0' ||
+                strspn(args[i] + 1, "alhtr") !=
+                strlen(args[i] + 1))
+            {
+                snprintf(reply, reply_size,
+                         "Invalid ls option");
+                return;
+            }
+        }
+    }
+
+    // Check sleep command and its argument
+    else if (strcmp(args[0], "sleep") == 0)
+    {
+        if (argc != 2 ||
+            strspn(args[1], "0123456789") !=
+            strlen(args[1]))
+        {
+            snprintf(reply, reply_size,
+                     "Usage: sleep <seconds>");
+            return;
+        }
+    }
+
+    // Check file commands
+    else if (strcmp(args[0], "cat") == 0 ||
+             strcmp(args[0], "wc") == 0 ||
+             strcmp(args[0], "head") == 0 ||
+             strcmp(args[0], "tail") == 0)
+    {
+        if (argc < 2 ||
+            strcmp(args[argc - 1], "responses.txt") != 0)
+        {
+            snprintf(reply, reply_size,
+                     "Only responses.txt is allowed");
+            return;
+        }
+
+        if (argc != 2)
+        {
+            if (!(strcmp(args[0], "wc") == 0 &&
+                  argc == 3 &&
+                  (strcmp(args[1], "-l") == 0 ||
+                   strcmp(args[1], "-w") == 0 ||
+                   strcmp(args[1], "-c") == 0)))
+            {
+                snprintf(reply, reply_size,
+                         "Invalid file command");
+                return;
+            }
+        }
+    }
+
+    // Check ps options
+    else if (strcmp(args[0], "ps") == 0)
+    {
+        if (argc > 2 ||
+            (argc == 2 &&
+             strcmp(args[1], "-e") != 0 &&
+             strcmp(args[1], "-f") != 0 &&
+             strcmp(args[1], "-ef") != 0 &&
+             strcmp(args[1], "aux") != 0))
+        {
+            snprintf(reply, reply_size,
+                     "Invalid ps option");
+            return;
+        }
+    }
+
+    // Echo accepts text arguments
+    else if (strcmp(args[0], "echo") == 0)
+    {
+    }
+
+    // Other commands do not need arguments
+    else if (argc != 1)
+    {
+        snprintf(reply, reply_size,
+                 "Invalid arguments");
         return;
     }
 
@@ -201,15 +294,8 @@ static void execute_cmd(const char *cmd, char *reply,
         signal(SIGALRM, SIG_DFL);
         alarm(5);
 
-        // Execute sleep with the requested time
-        if (seconds != NULL)
-        {
-            execlp("sleep", "sleep", seconds, (char *)NULL);
-        }
-        else
-        {
-            execlp(cmd, cmd, (char *)NULL);
-        }
+        // Execute command with its arguments
+        execvp(args[0], args);
 
         perror("Command failed");
         _exit(1);
@@ -253,21 +339,50 @@ static void execute_cmd(const char *cmd, char *reply,
         }
         while (result == -1 && errno == EINTR);
 
-        if (result > 0 && WIFSIGNALED(status))
+        if (result == -1)
+        {
+            snprintf(reply, reply_size, "Wait failed");
+            return;
+        }
+
+        if (WIFSIGNALED(status))
         {
             if (WTERMSIG(status) == SIGALRM)
             {
                 snprintf(reply, reply_size,
                          "Command timed out");
             }
+            else
+            {
+                snprintf(reply, reply_size,
+                         "Command terminated");
+            }
+
+            return;
         }
 
         // Return a message when sleep finishes successfully
-        if (result > 0 && WIFEXITED(status) &&
-            WEXITSTATUS(status) == 0 && seconds != NULL)
+        if (WIFEXITED(status) &&
+            WEXITSTATUS(status) == 0 &&
+            strcmp(args[0], "sleep") == 0)
         {
             snprintf(reply, reply_size,
                      "Sleep completed successfully");
+            return;
+        }
+
+        // Handle commands with no output
+        if (total == 0)
+        {
+            if (WIFEXITED(status) &&
+                WEXITSTATUS(status) == 0)
+            {
+                snprintf(reply, reply_size, "(no output)");
+            }
+            else
+            {
+                snprintf(reply, reply_size, "Command failed");
+            }
         }
     }
 }
