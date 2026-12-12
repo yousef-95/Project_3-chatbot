@@ -11,6 +11,7 @@
 #include <signal.h>
 #include <pthread.h>
 #include "llm.h"
+#include <curl/curl.h>
 
 #define LISTENQ 1024
 
@@ -364,7 +365,7 @@ void *handle_client(void *vargp){
                 continue;
             }
 
-            LLM_replay(question , replay , sizeof(replay));
+            llm_reply(question , replay , sizeof(replay));
 
             if (replay[0] == '\0'){
                 snprintf(replay , sizeof(replay) , "(no output)");
@@ -505,6 +506,7 @@ int main(int argc , char ** argv){
     write_log("SERVER", "START", "----- New Server Session -----");
     bot_load("responses.txt");   
     load_allowlist("allowlist.conf");
+    curl_global_init(CURL_GLOBAL_DEFAULT);
 
     while(1){
         clientlen = sizeof(serveraddr);
