@@ -4,16 +4,21 @@
 #include <unistd.h>
 #include <signal.h>
 #include <netdb.h>
+#include <pthread.h>
 #include <sys/socket.h>
 #include "rio.h"
 
 #define DEFAULT_PORT "8080"
 
+static int fd;                 //socket (shared by both threads)
+static char nickname[64];
+static volatile sig_atomic_t quitting = 0;   //1 when the user typed quit
+
 //creating socket with port & addr
 static int open_clientfd(const char *host, const char *port)
 {
     struct addrinfo hints, *list, *p;
-    int fd = -1, rc;
+    int sfd = -1, rc;
 
     memset(&hints, 0, sizeof(hints));
     hints.ai_family   = AF_UNSPEC;        //IPv
@@ -25,15 +30,43 @@ static int open_clientfd(const char *host, const char *port)
         return -1;
     }
     for (p = list; p; p = p->ai_next) {
-        if ((fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol)) < 0)
+        if ((sfd = socket(p->ai_family, p->ai_socktype, p->ai_protocol)) < 0)
             continue;
-        if (connect(fd, p->ai_addr, p->ai_addrlen) == 0)
+        if (connect(sfd, p->ai_addr, p->ai_addrlen) == 0)
             break;
-        close(fd);
-        fd = -1;
+        close(sfd);
+        sfd = -1;
     }
     freeaddrinfo(list);
-    return fd;
+    return sfd;
+}
+
+//receiver thread prints everything the server sends any time
+static void *receiver(void *arg)
+{
+    (void)arg;
+    char msg[MAX_MSG + 1];
+
+    while (1) {
+        ssize_t n = recv_msg(fd, msg, sizeof(msg));
+        if (n <= 0) {
+            if (quitting) return NULL;   //we are leaving, not an error
+            printf("\r[server closed the connection]\n");
+            fflush(stdout);
+            exit(0);              //end the whole program
+        }
+
+        printf("\r\033[K");       //clear the "nickname> " line
+        if (strncmp(msg, "REPLY ", 6) == 0)
+            printf("bot> %s\n", msg + 6);
+        else if (strncmp(msg, "ERROR", 5) == 0)
+            printf("[server error] %s\n", msg[5] ? msg + 6 : "unknown");
+        else
+            printf("%s\n", msg);  //messages from other users
+        printf("%s> ", nickname); //print the prompt again
+        fflush(stdout);
+    }
+    return NULL;
 }
 
 int main(int argc, char **argv)
@@ -53,7 +86,7 @@ int main(int argc, char **argv)
 
     signal(SIGPIPE, SIG_IGN);
 
-    int fd = open_clientfd(host, port);
+    fd = open_clientfd(host, port);
     if (fd < 0) {
         fprintf(stderr, "error: could not connect to %s:%s\n", host, port);
         return 1;
@@ -63,7 +96,6 @@ int main(int argc, char **argv)
     char input[MAX_MSG];
     char out[MAX_MSG + 1];
     char reply[MAX_MSG + 1];
-    char nickname[64];
 
     do {
         printf("Enter your nickname: ");
@@ -94,19 +126,32 @@ int main(int argc, char **argv)
     printf("%s\n", strncmp(reply, "REPLY ", 6) == 0 ? reply + 6 : reply);
     printf("Type a message, or 'quit' to exit.\n");
 
-    //chat loop
-    while (1) {
-        printf("%s> ", nickname);
-        fflush(stdout);
+    //start the receiver thread
+    pthread_t tid;
+    if (pthread_create(&tid, NULL, receiver, NULL) != 0) {
+        fprintf(stderr, "error: could not create thread\n");
+        close(fd);
+        return 1;
+    }
 
+    //sending loop (main thread)
+    printf("%s> ", nickname);
+    fflush(stdout);
+    while (1) {
         if (fgets(input, sizeof(input) - 4, stdin) == NULL) {   //ctrl+d
+            quitting = 1;
             send_msg(fd, "QUIT", 4);
             break;
         }
         input[strcspn(input, "\r\n")] = '\0';
-        if (input[0] == '\0') continue;
+        if (input[0] == '\0') {
+            printf("%s> ", nickname);
+            fflush(stdout);
+            continue;
+        }
 
         if (strcmp(input, "quit") == 0 || strcmp(input, "QUIT") == 0) {
+            quitting = 1;
             send_msg(fd, "QUIT", 4);
             break;
         }
@@ -116,23 +161,6 @@ int main(int argc, char **argv)
             fprintf(stderr, "error: failed to send (server closed?)\n");
             break;
         }
-
-        ssize_t n = recv_msg(fd, reply, sizeof(reply));
-        if (n == 0) {
-            fprintf(stderr, "error: server closed the connection\n");
-            break;
-        }
-        if (n < 0) {
-            fprintf(stderr, "error: bad or incomplete reply from server\n");
-            break;
-        }
-
-        if (strncmp(reply, "REPLY ", 6) == 0)
-            printf("bot> %s\n", reply + 6);
-        else if (strncmp(reply, "ERROR", 5) == 0)
-            printf("[server error] %s\n", reply[5] ? reply + 6 : "unknown");
-        else
-            printf("[unknown response] %s\n", reply);
     }
 
     close(fd);
