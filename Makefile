@@ -1,9 +1,10 @@
 CC = gcc
-CFLAGS = -Wall -Wextra
+CFLAGS = -Wall -Wextra -pthread
+
 all : relaybotd relay
 
-relaybotd : server.c chatbot.c rio.c 
-	$(CC) $(CFLAGS) server.c chatbot.c rio.c -o relaybotd
+relaybotd: server.c chatbot.c rio.c llm.c
+	$(CC) $(CFLAGS) server.c chatbot.c rio.c llm.c -o relaybotd -lcurl -lcjson
 
 relay : client.c rio.c 
 	$(CC) $(CFLAGS) client.c rio.c -o relay
