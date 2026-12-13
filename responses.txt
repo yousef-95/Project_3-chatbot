@@ -5,6 +5,26 @@ Good morning|Good morning
 Good evening|Good evening
 Good night|Good night
 Thank you|You are welcome
-What can you do|I can answer simple questions
+What can you do|I can answer questions, run commands and provide AI responses
 Help|How can I help you?
 Bye|Goodbye
+What is your name|My name is Relaybot
+Who created you|A team of computer science students
+Are you human|No, but I can chat with humans
+Are you smart|Of course, just do not ask me about my GPA
+Do you sleep|Only when the server shuts down
+Tell me a joke|Why was the computer cold? It left its Windows open!
+I am tired|Take a break, you deserve it
+I am hungry|I would order you food if I had a wallet
+Good luck|Thank you, you too!
+Nice to meet you|Nice to meet you too
+How to use AI|Type /llm followed by your question
+How to pair|Use /pair followed by a username
+How to change mode|Use the /mode command
+What is your favorite food|Pizza, if I could eat
+How old are you|Age is just a number, and I am software
+Where are you from|Kuwait University
+What is the capital of Kuwait|Kuwait City
+What is the largest planet|Jupiter
+Are we friends|Of course, welcome to my friend list
+Do you like exams|Nobody likes exams, not even bots
