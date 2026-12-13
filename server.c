@@ -23,7 +23,7 @@
 typedef struct sockaddr SA;
 
 typedef struct{
-    int fd;     //This client's socket (connfd). Used to recv_msg from them and send_msg to them
+    int fd;     //This client's socket (connfd). Used to recv_msg from them and safe_send_msg to them
     int active;     //Seat status: 1 = a user is connected in this slot, 0 = empty slot.
     char nickname[64];      //The user's nickname ("yousef"), used for /pair <user>, chat labels, and logs.
     int mode;       //Which mode this user is currently using (MODE_BOT = 0, MODE_HUMAN = 1, or MODE_LLM = 2).
@@ -34,7 +34,15 @@ typedef struct{
 client_t client[MAX_CLIENT];       // creates an array holds clients
 pthread_mutex_t client_mutex = PTHREAD_MUTEX_INITIALIZER;       //start unlock and it uses to never mess up 
 pthread_mutex_t log_mutex = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t send_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+
+int safe_send_msg(int fd, const char *payload, size_t len) {
+    pthread_mutex_lock(&send_mutex);
+    int rc = safe_send_msg(fd, payload, len);
+    pthread_mutex_unlock(&send_mutex);
+    return rc;
+}
 
 int open_listenfd(int port){
     int listenfd;
@@ -104,7 +112,7 @@ void *handle_client(void *vargp){
 
     char welcome[128];
     snprintf(welcome , sizeof(welcome) , "Hi %s Welcome to relaybot." , me->nickname); 
-    if (send_msg(connfd , welcome , strlen(welcome)) < 0){
+    if (safe_send_msg(connfd , welcome , strlen(welcome)) < 0){
         pthread_mutex_lock(&client_mutex);
         perror("error in welcome");
         me->active = 0;
@@ -157,10 +165,10 @@ void *handle_client(void *vargp){
             
             if (old_pfd != -1){
                 snprintf(notice, sizeof(notice), "REPLY %s left Human mode.", me->nickname);
-                send_msg(old_pfd , notice , strlen(notice));
+                safe_send_msg(old_pfd , notice , strlen(notice));
             }
             snprintf(ch_mode , sizeof(ch_mode) , "REPLY Switched to BOT mode.");
-            if (send_msg(connfd , ch_mode , strlen(ch_mode)) < 0){
+            if (safe_send_msg(connfd , ch_mode , strlen(ch_mode)) < 0){
                 perror("ERROR change to mode bot");
                 break;
             }
@@ -173,7 +181,7 @@ void *handle_client(void *vargp){
             pthread_mutex_unlock(&client_mutex);
 
             snprintf(ch_mode , sizeof(ch_mode) , "REPLY Switched to HUMAN mode. Use /pair <user>.");
-            if (send_msg(connfd , ch_mode , strlen(ch_mode)) < 0){
+            if (safe_send_msg(connfd , ch_mode , strlen(ch_mode)) < 0){
                 perror("ERROR change to human mode");
                 break;
             }
@@ -184,7 +192,7 @@ void *handle_client(void *vargp){
             char *target_n = msg + 6;
 
             if (target_n[0] == '\0'){
-                if (send_msg(connfd , "ERROR in /pair <user>" , 21) < 0 ){
+                if (safe_send_msg(connfd , "ERROR in /pair <user>" , 21) < 0 ){
                     perror("ERROR NO pair");
                     break;
                 }
@@ -197,8 +205,17 @@ void *handle_client(void *vargp){
                 pthread_mutex_unlock(&client_mutex);
                 
                 snprintf(notice , sizeof(notice) , "ERROR You are already paired.");
-                if (send_msg(connfd , notice , strlen(notice)) < 0){
+                if (safe_send_msg(connfd , notice , strlen(notice)) < 0){
                     perror("ERROR already paired");
+                    break;
+                }
+                continue;
+            }
+
+            if (me->mode != MODE_HUMAN) {
+                pthread_mutex_unlock(&client_mutex);
+                snprintf(notice, sizeof(notice), "ERROR Switch to HUMAN mode first (/mode human).");
+                if (safe_send_msg(connfd, notice, strlen(notice)) < 0) {
                     break;
                 }
                 continue;
@@ -207,7 +224,7 @@ void *handle_client(void *vargp){
             if (strcmp(msg + 6 , me->nickname) == 0){       
                 pthread_mutex_unlock(&client_mutex);
                 snprintf(notice , sizeof(notice) , "ERROR Cannot pair with yourself.");
-                if (send_msg(connfd , notice , strlen(notice)) < 0){
+                if (safe_send_msg(connfd , notice , strlen(notice)) < 0){
                     break;
                 }
                 //pthread_mutex_unlock(&client_mutex);
@@ -223,7 +240,7 @@ void *handle_client(void *vargp){
             if (target_idx == -1){
                 pthread_mutex_unlock(&client_mutex);
                 snprintf(notice , sizeof(notice) , "ERROR User not found");
-                if (send_msg(connfd , notice , strlen(notice)) < 0){
+                if (safe_send_msg(connfd , notice , strlen(notice)) < 0){
                     break;
                 }
                 continue;
@@ -231,7 +248,7 @@ void *handle_client(void *vargp){
             else{
                 if (client[target_idx].partner_fd == -1 && client[target_idx].pending_from_fd == -1){
                     client[target_idx].pending_from_fd = connfd;
-                    int target_fd = client[target_idx].fd;      //I cant write it inside send_msg cause its global , so i store it before unlock
+                    int target_fd = client[target_idx].fd;      //I cant write it inside safe_send_msg cause its global , so i store it before unlock
                     
                     pthread_mutex_unlock(&client_mutex);
 
@@ -241,18 +258,18 @@ void *handle_client(void *vargp){
                     snprintf(rep_confd , sizeof(rep_confd) , "REPLY Invite sent to %s" , target_n);     //target_n is better than client[target].nick , because client is global so after unlock it can be change
                     snprintf(rep_sedfd , sizeof(rep_sedfd) , "REPLY %s wants to chat ! Type /accept or /reject" , me->nickname);
                     
-                    if (send_msg(connfd , rep_confd , strlen(rep_confd)) < 0){
+                    if (safe_send_msg(connfd , rep_confd , strlen(rep_confd)) < 0){
                         perror("ERROR in invite");
                         break;
                     }
-                    send_msg(target_fd , rep_sedfd , strlen(rep_sedfd));
+                    safe_send_msg(target_fd , rep_sedfd , strlen(rep_sedfd));
                 }
                 else{
 
                     pthread_mutex_unlock(&client_mutex);
                     
                     snprintf(notice , sizeof(notice) , "ERROR User is busy or has a pending invite.");
-                    if (send_msg(connfd , notice , strlen(notice)) < 0){
+                    if (safe_send_msg(connfd , notice , strlen(notice)) < 0){
                         break;
                     }
                     continue;
@@ -266,7 +283,7 @@ void *handle_client(void *vargp){
             if (me->pending_from_fd == -1){
                 pthread_mutex_unlock(&client_mutex);
                 snprintf(notice , sizeof(notice) , "ERROR No pending invite.");
-                if (send_msg(connfd , notice , strlen(notice)) < 0){
+                if (safe_send_msg(connfd , notice , strlen(notice)) < 0){
                     break;
                 }
                 continue;
@@ -282,10 +299,10 @@ void *handle_client(void *vargp){
                     break;
                 }
             }
-            if (sender_idx == -1 || client[sender_idx].partner_fd != -1){       //in case paired with some one else 
+            if (sender_idx == -1 || client[sender_idx].partner_fd != -1 || me->partner_fd != -1){       //in case paired with some one else 
                 pthread_mutex_unlock(&client_mutex);
                 snprintf(notice , sizeof(notice) , "ERROR User is no longer available.");
-                if (send_msg(connfd , notice , strlen(notice)) < 0){
+                if (safe_send_msg(connfd , notice , strlen(notice)) < 0){
                     break;
                 }
                 continue;
@@ -304,11 +321,11 @@ void *handle_client(void *vargp){
             char sender_notice[128];
             snprintf(sender_notice , sizeof(sender_notice) , "REPLY %s accepted! Start chatting" , me->nickname);
 
-            if (send_msg(connfd , notice , strlen(notice)) < 0){
+            if (safe_send_msg(connfd , notice , strlen(notice)) < 0){
                 perror("ERROR in start chatting ");
                 break;
             }
-            send_msg(sender_fd , sender_notice , strlen(sender_notice));
+            safe_send_msg(sender_fd , sender_notice , strlen(sender_notice));
             continue;
         }
 
@@ -316,7 +333,7 @@ void *handle_client(void *vargp){
             pthread_mutex_lock(&client_mutex);
             if (me->pending_from_fd == -1){
                 pthread_mutex_unlock(&client_mutex);
-                if (send_msg(connfd , "ERROR No pending invite" , 23) < 0){
+                if (safe_send_msg(connfd , "ERROR No pending invite" , 23) < 0){
                     break;
                 }
                 continue;
@@ -344,13 +361,13 @@ void *handle_client(void *vargp){
             
             //char re_clnt[128];
             //snprintf(re_clnt , sizeof(re_clnt) , "REPLY Invite rejected");
-            if (send_msg(connfd , "REPLY Invite rejected" , 21) < 0){
+            if (safe_send_msg(connfd , "REPLY Invite rejected" , 21) < 0){
                 perror("ERROR in notice client");
                 break;
             }
             if (still_on){
                 snprintf(notice , sizeof(notice) , "REPLY %s rejected your invite" , me->nickname);
-                send_msg(sender_fd , notice , strlen(notice));
+                safe_send_msg(sender_fd , notice , strlen(notice));
             }
             continue;
         }
@@ -358,7 +375,7 @@ void *handle_client(void *vargp){
         else if (strncmp(msg , "/llm " , 5) == 0){
             char * question = msg + 5;
             if (question[0] == '\0'){
-                if (send_msg(connfd , "ERROR /llm <empty>" , 18) < 0){
+                if (safe_send_msg(connfd , "ERROR /llm <empty>" , 18) < 0){
                     perror("ERROR in /llm <empty>");
                     break;
                 }
@@ -373,7 +390,7 @@ void *handle_client(void *vargp){
 
             char out[MAX_MSG + 1];  
             snprintf(out , sizeof(out) , "REPLY %.*s" , MAX_MSG - 6 , replay); 
-            if (send_msg(connfd , out , strlen(out)) < 0){
+            if (safe_send_msg(connfd , out , strlen(out)) < 0){
                 perror("REPLAY TO CLIENT");
                 break;
             }
@@ -381,7 +398,7 @@ void *handle_client(void *vargp){
         }
 
         else if (strcmp(msg , "/llm") == 0){
-            if (send_msg(connfd , "ERROR Usage: /llm <question>" , 28) < 0){
+            if (safe_send_msg(connfd , "ERROR Usage: /llm <question>" , 28) < 0){
                 break;
             }
             continue;
@@ -389,7 +406,7 @@ void *handle_client(void *vargp){
 
         else if (msg[0] == '/') {
             snprintf(notice, sizeof(notice), "ERROR Unknown command.");
-            if (send_msg(connfd, notice, strlen(notice)) < 0) {
+            if (safe_send_msg(connfd, notice, strlen(notice)) < 0) {
                 break;
             }
             continue;
@@ -414,7 +431,7 @@ void *handle_client(void *vargp){
 
             char out[MAX_MSG + 1];  
             snprintf(out , sizeof(out) , "REPLY %.*s" , MAX_MSG - 6 , replay); 
-            if (send_msg(connfd , out , strlen(out)) < 0){
+            if (safe_send_msg(connfd , out , strlen(out)) < 0){
                 perror("REPLAY TO CLIENT");
                 break;
             }
@@ -423,7 +440,7 @@ void *handle_client(void *vargp){
         else if (cur_mode == MODE_HUMAN){
             if (pfd == -1){
                 snprintf(notice , sizeof(notice) , "ERROR Not paired yet. Use /pair <user>");
-                if (send_msg(connfd , notice , strlen(notice)) < 0){
+                if (safe_send_msg(connfd , notice , strlen(notice)) < 0){
                     perror("NOT paired yet");
                     break;
                 }
@@ -431,12 +448,12 @@ void *handle_client(void *vargp){
             }
             else {
                 char out[MAX_MSG + 1];
-                snprintf(out , sizeof(out) , "REPLY [%s]: %.*s" , me->nickname , MAX_MSG - 75 , msg);
+                snprintf(out , sizeof(out) , "[%s]: %.*s" , me->nickname , MAX_MSG - 70 , msg);
                 
                 write_log(me->nickname, "HUMAN", msg);
 
-                if (send_msg(pfd , out , strlen(out)) < 0){
-                    if (send_msg(connfd , "ERROR Partner disconnected" , 26) < 0){
+                if (safe_send_msg(pfd , out , strlen(out)) < 0){
+                    if (safe_send_msg(connfd , "ERROR Partner disconnected" , 26) < 0){
                         perror("ERROR in partner gone");
                         break;
                     }
@@ -459,7 +476,6 @@ void *handle_client(void *vargp){
     for (int i = 0 ; i < MAX_CLIENT ; i++){
         if (client[i].active == 1 && client[i].pending_from_fd == connfd){
             client[i].pending_from_fd = -1;
-            break;
         }
     }
 
@@ -474,10 +490,11 @@ void *handle_client(void *vargp){
 
     if (old_pfd != -1){
         char bye[128];
-        snprintf (bye , sizeof(bye) , "ERROR %s disconnected" , s_nick);
-        send_msg(old_pfd , bye , strlen(bye));
+        snprintf (bye , sizeof(bye) , "ERROR %s disconnected. You are back in BOT mode." , s_nick);
+        safe_send_msg(old_pfd , bye , strlen(bye));
     }
 
+    printf("Client %s disconnected.\n", s_nick);
     write_log(s_nick, "DISCONNECT", "disconnected");
     close(connfd);
     return NULL;
@@ -531,7 +548,7 @@ int main(int argc , char ** argv){
         }
         pthread_mutex_unlock(&client_mutex);
         if (slot == -1){
-            send_msg(connfd , "ERROR server full" , 17);
+            safe_send_msg(connfd , "ERROR server full" , 17);
             close (connfd);
             continue;
         }
