@@ -39,7 +39,7 @@ pthread_mutex_t send_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 int safe_send_msg(int fd, const char *payload, size_t len) {
     pthread_mutex_lock(&send_mutex);
-    int rc = safe_send_msg(fd, payload, len);
+    int rc = send_msg(fd, payload, len);
     pthread_mutex_unlock(&send_mutex);
     return rc;
 }
