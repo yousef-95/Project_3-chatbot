@@ -99,6 +99,7 @@ How a session goes:
 2. The client sends each message as `MSG <text>`.
 3. The server answers with `REPLY <text>`, or `ERROR <reason>` if something is wrong.
 4. When the user leaves, the client sends `QUIT` and closes the connection.
+5. In Human mode, messages between paired users are forwarded as `[<nickname>]: <text>`.
 
 ## Client Design
 
@@ -112,6 +113,17 @@ We need the second thread because reading from the keyboard blocks the program. 
 Only the receiver thread reads from the socket, and only the main thread writes to it, so the two threads never get in each other's way. The receiver thread starts after the welcome message, so there's never more than one thread reading.
 
 The client also ignores `SIGPIPE`, so it doesn't crash if the server goes down. It prints a message and exits instead. When the user quits, a flag tells the receiver thread not to report a false "server closed" error.
+
+## Server Design
+
+`main()` initializes the bot files, `libcurl`, and the listening TCP socket (`SO_REUSEADDR` enabled, `SIGPIPE` ignored), then loops on `accept()`. For each incoming client, it assigns an empty slot in `client[MAX_CLIENT]` (up to 10 concurrent users) and spawns a detached `pthread` (`handle_client`) so `accept()` never blocks.
+
+Each `client_t` entry stores `fd`, `active`, `nickname`, `mode` (`MODE_BOT` or `MODE_HUMAN`), `partner_fd`, and `pending_from_fd` (and rejects duplicate nicknames). Three mutexes keep the server thread-safe:
+- `client_mutex`: protects reading and updating `client[]`.
+- `send_mutex`: wraps `send_msg` in `safe_send_msg` so two threads never mix frames on the same socket.
+- `log_mutex`: protects thread-safe appends to `server.log`.
+
+Users start in Bot mode, must run `/mode human` before `/pair <user>`, and link only after `/accept` (or decline with `/reject`). On `quit` or sudden `Ctrl+C` disconnect, `handle_client` unpairs any partner, notifies them they are back in Bot mode, clears pending invites, logs the disconnect, and frees the slot without crashing the server.
 
 ## Chatbot Design
 
@@ -138,7 +150,7 @@ The allowlist contains `ls`, `pwd`, `echo`, `cat`, `wc`, `head`, `tail`, `ps`, `
 | `!ls -la` | Lists files using supported command arguments |
 | `!wc -l responses.txt` | Counts newline characters in the responses file |
 | `!sleep 10` | Demonstrates the five-second timeout |
-| `/pair <user>` | Invites another user to chat |
+| `/pair <user>` | Invites another user to chat (requires `/mode human` first) |
 | `/accept` | Accepts an invite |
 | `/reject` | Rejects an invite |
 | `/mode bot` | Goes back to the bot and ends the chat |
@@ -205,6 +217,9 @@ We tested bot replies, allowed and blocked commands, command arguments, the time
 
 - `signal` manual page: https://man7.org/linux/man-pages/man2/signal.2.html
 - `memset` manual page: https://man7.org/linux/man-pages/man3/memset.3.html
+- `pthread_create` manual page: https://man7.org/linux/man-pages/man3/pthread_create.3.html
+- `pthread_detach` manual page: https://man7.org/linux/man-pages/man3/pthread_detach.3.html
+- `pthread_mutex_init` manual page: https://man7.org/linux/man-pages/man3/pthread_mutex_init.3.html
 - Bryant, R. E., & O'Hallaron, D. R. *Computer Systems: A Programmer's Perspective* (CS:APP)
 - CS223 Systems Programming lecture slides
 
@@ -221,7 +236,9 @@ We tested bot replies, allowed and blocked commands, command arguments, the time
 - GNU Bash manual: https://www.gnu.org/software/bash/manual/
 - CS223 Systems Programming lecture slides
 strtok_r manual page: https://man7.org/linux/man-pages/man3/strtok.3.html
+
 ### LLM Integration
+
 - Google Gemini API Documentation: https://ai.google.dev/gemini-api/docs
 - Gemini API Keys: https://ai.google.dev/gemini-api/docs/api-key
 - libcurl Documentation: https://curl.se/libcurl/c/
