@@ -231,4 +231,3 @@ strtok_r manual page: https://man7.org/linux/man-pages/man3/strtok.3.html
 ## LLM Usage
 - `responses.txt`: generated and expanded using an LLM (allowed under Project 3 rules).
 - `llm.c` / `llm.h`: the Gemini API integration was written with LLM assistance.
-- `client.c`, `rio.c`, `rio.h` and `README.md`: written with LLM assistance, then reviewed, tested and explained by the team member responsible.
