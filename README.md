@@ -220,17 +220,15 @@ We tested bot replies, allowed and blocked commands, command arguments, the time
 - `snprintf` manual page: https://man7.org/linux/man-pages/man3/snprintf.3.html
 - GNU Bash manual: https://www.gnu.org/software/bash/manual/
 - CS223 Systems Programming lecture slides
+strtok_r manual page: https://man7.org/linux/man-pages/man3/strtok.3.html
 ### LLM Integration
 - Google Gemini API Documentation: https://ai.google.dev/gemini-api/docs
 - Gemini API Keys: https://ai.google.dev/gemini-api/docs/api-key
 - libcurl Documentation: https://curl.se/libcurl/c/
 - cJSON Library: https://github.com/DaveGamble/cJSON
 - getenv manual page: https://man7.org/linux/man-pages/man3/getenv.3.html
-- strtok_r manual page: https://man7.org/linux/man-pages/man3/strtok.3.html
-
+- 
 ## LLM Usage
-
 - `responses.txt`: generated and expanded using an LLM (allowed under Project 3 rules).
 - `llm.c` / `llm.h`: the Gemini API integration was written with LLM assistance.
-- `chatbot.c` and `demo2.sh`: LLM assistance was used for command argument handling, validation, timeout improvements and the Phase 2 demo script.
 - `client.c`, `rio.c`, `rio.h` and `README.md`: written with LLM assistance, then reviewed, tested and explained by the team member responsible.
