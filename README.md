@@ -19,12 +19,13 @@ Phase 1 built the protocol, the bot and the command runner. Phase 2 added severa
 - `server.c`: accepts clients and gives each one its own thread. Handles modes, pairing and logging.
 - `client.c`: connects to the server. One thread reads the keyboard and sends, another receives and prints.
 - `rio.c` and `rio.h`: reliable reading and writing, plus `send_msg` and `recv_msg` for length-prefixed messages.
-- `chatbot.c` and `chatbot.h`: find the bot's answer and run the allowed commands.
-- `llm.c` and `llm.h`: send a question to Gemini over HTTPS.
+- `chatbot.c` and `chatbot.h`: handle predefined replies and allowed commands using child processes and pipes.
+- `llm.c` and `llm.h`: send a question to Gemini over HTTPS using libcurl and cJSON.
 - `responses.txt`: the bot's questions and answers, one per line as `Question|Answer`.
 - `allowlist.conf`: the Linux commands the bot is allowed to run.
 - `Makefile`: builds the project.
 - `demo.sh`: runs a quick demo automatically.
+- `demo2.sh`: runs the Phase 2 demo with two concurrent clients.
 
 ## Requirements
 
@@ -112,12 +113,31 @@ Only the receiver thread reads from the socket, and only the main thread writes 
 
 The client also ignores `SIGPIPE`, so it doesn't crash if the server goes down. It prints a message and exits instead. When the user quits, a flag tells the receiver thread not to report a false "server closed" error.
 
+## Chatbot Design
+
+The responses and command allowlist are loaded once at startup. Normal messages are matched against the predefined questions in `responses.txt`, which was expanded to 30 entries in Phase 2.
+
+For each bot request, `fork()` creates a child process. Two pipes carry the request and reply between the parent and child. For Linux commands, a separate child process executes the command, and a third pipe captures its output.
+
+Phase 2 uses `strtok_r()` to split commands into arguments and `execvp()` to execute them without invoking a shell. `dup2()` redirects standard output and standard error into the output pipe. `alarm(5)` enforces the five-second command timeout, and `waitpid()` collects the child status.
+
+### Allowed Linux commands
+
+The allowlist contains `ls`, `pwd`, `echo`, `cat`, `wc`, `head`, `tail`, `ps`, `sleep`, `date` and `whoami`. Arguments are validated before execution. File-reading commands are restricted to `responses.txt`, and unsupported commands are rejected.
+
+### LLM Design
+
+`llm_reply()` reads the Gemini API key from the server environment, builds a JSON request using cJSON, sends it over HTTPS using libcurl and extracts the reply text from the JSON response. The client does not need an API key.
+
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `Hello` | Normal text gets an answer from `responses.txt` |
 | `!date` | Runs an allowed Linux command (5 second limit) |
+| `!ls -la` | Lists files using supported command arguments |
+| `!wc -l responses.txt` | Counts newline characters in the responses file |
+| `!sleep 10` | Demonstrates the five-second timeout |
 | `/pair <user>` | Invites another user to chat |
 | `/accept` | Accepts an invite |
 | `/reject` | Rejects an invite |
@@ -146,6 +166,15 @@ chmod +x demo.sh
 ```
 
 The script builds the project, starts the server, tries some normal messages and commands, disconnects the client and then stops the server.
+
+For the Phase 2 automated demo:
+
+```bash
+chmod +x demo2.sh
+./demo2.sh
+```
+
+This script starts two clients and demonstrates predefined replies, command arguments, blocked commands, the timeout, human pairing, message exchange and switching back to bot mode. It stops the server when finished. Gemini is not included in this automated demo.
 
 ## Clean
 
@@ -191,9 +220,17 @@ We tested bot replies, allowed and blocked commands, command arguments, the time
 - `snprintf` manual page: https://man7.org/linux/man-pages/man3/snprintf.3.html
 - GNU Bash manual: https://www.gnu.org/software/bash/manual/
 - CS223 Systems Programming lecture slides
+### LLM Integration
+- Google Gemini API Documentation: https://ai.google.dev/gemini-api/docs
+- Gemini API Keys: https://ai.google.dev/gemini-api/docs/api-key
+- libcurl Documentation: https://curl.se/libcurl/c/
+- cJSON Library: https://github.com/DaveGamble/cJSON
+- getenv manual page: https://man7.org/linux/man-pages/man3/getenv.3.html
+- strtok_r manual page: https://man7.org/linux/man-pages/man3/strtok.3.html
 
 ## LLM Usage
 
 - `responses.txt`: generated and expanded using an LLM (allowed under Project 3 rules).
 - `llm.c` / `llm.h`: the Gemini API integration was written with LLM assistance.
+- `chatbot.c` and `demo2.sh`: LLM assistance was used for command argument handling, validation, timeout improvements and the Phase 2 demo script.
 - `client.c`, `rio.c`, `rio.h` and `README.md`: written with LLM assistance, then reviewed, tested and explained by the team member responsible.
